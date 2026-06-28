@@ -11,8 +11,15 @@ from fastapi import FastAPI, HTTPException
 
 from app.graph import graph
 from app.dispute.graph import dispute_graph
-from app.models import QueryRequest, QueryResponse, DisputeRequest, DisputeResponse
+from app.models import (
+    QueryRequest,
+    QueryResponse,
+    DisputeRequest,
+    DisputeResponse,
+    KpiResponse,
+)
 from app.session import new_session, get_history, append_turn
+from app.kpis.fetcher import fetch_kpis
 
 app = FastAPI(title="NL-to-SQL API", version="1.0.0")
 
@@ -60,6 +67,14 @@ def query(request: QueryRequest):
         error_reason=result.get("error_reason"),
         conversation_id=session_id,
     )
+
+
+# ── KPI dashboard ────────────────────────────────────────────────────────────
+
+
+@app.get("/kpis", response_model=KpiResponse)
+def kpis():
+    return fetch_kpis()
 
 
 # ── Dispute resolver ──────────────────────────────────────────────────────────
