@@ -12,11 +12,11 @@ Usage:
 
 import os
 import chromadb
-from openai import OpenAI
+
+from app.core import llm
 
 CHROMA_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "chroma_db")
 COLLECTION_NAME = "schema_metadata"
-EMBEDDING_MODEL = "text-embedding-3-small"
 
 # Adaptive retrieval (Option B): return every table whose similarity distance is
 # within DISTANCE_THRESHOLD of the closest match, capped at MAX_TABLES.
@@ -26,15 +26,7 @@ MAX_TABLES = 6  # hard cap — never expose more than this many tables
 MIN_TABLES = 2  # always return at least this many (best matches)
 DISTANCE_THRESHOLD = 0.5  # include tables within this cosine distance of the best match
 
-_client: OpenAI | None = None
 _collection: chromadb.Collection | None = None
-
-
-def _get_client() -> OpenAI:
-    global _client
-    if _client is None:
-        _client = OpenAI()
-    return _client
 
 
 def _get_collection() -> chromadb.Collection:
@@ -62,10 +54,12 @@ def retrieve_relevant_schema(question: str, max_tables: int = MAX_TABLES) -> str
     Returns:
         A string containing the matched table schemas, ready to inject into a prompt.
     """
-    client = _get_client()
+    client = llm.get_client()
     collection = _get_collection()
 
-    response = client.embeddings.create(model=EMBEDDING_MODEL, input=question)
+    response = client.embeddings.create(
+        model=llm.model_for("embedding"), input=question
+    )
     query_embedding = response.data[0].embedding
 
     # Query for all tables (capped), with distances, then filter adaptively.

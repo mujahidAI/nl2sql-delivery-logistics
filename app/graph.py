@@ -9,9 +9,7 @@ On any failure, the failing node sets state["status"] to an error value
 and the conditional edge routes directly to audit → END.
 """
 
-from dotenv import load_dotenv
-
-load_dotenv()
+from app.core import config  # noqa: F401 — loads .env on import
 
 from langgraph.graph import StateGraph, END
 

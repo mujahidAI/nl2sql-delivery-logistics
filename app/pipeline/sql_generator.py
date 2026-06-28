@@ -11,33 +11,10 @@ Usage:
 """
 
 import re
-from openai import OpenAI
 from langsmith import traceable
 
-_SYSTEM_PROMPT = """\
-You are a read-only SQL query generator for a PostgreSQL delivery logistics database.
-
-Rules you must follow without exception:
-1. Generate exactly one SELECT statement — nothing else.
-2. Do not generate DDL (CREATE, DROP, ALTER, TRUNCATE) or DML (INSERT, UPDATE, DELETE, GRANT).
-3. Do not reference system tables (information_schema, pg_catalog, etc.).
-4. Do not wrap the SQL in markdown code fences or backticks.
-5. Do not include any explanation, commentary, or text outside the SQL.
-6. Use only the tables and columns listed in the schema context provided.
-7. If the question cannot be answered with a SELECT query, respond with exactly: CANNOT_GENERATE
-
-Return only the raw SQL statement."""
-
-_MODEL = "gpt-4o"
-
-_client: OpenAI | None = None
-
-
-def _get_client() -> OpenAI:
-    global _client
-    if _client is None:
-        _client = OpenAI()
-    return _client
+from app.core import llm
+from app.core.prompts import SQL_GENERATION_SYSTEM
 
 
 def _strip_markdown(text: str) -> str:
@@ -71,7 +48,7 @@ def generate_sql(
         ValueError: If the LLM responds with CANNOT_GENERATE, meaning the
                     question cannot be answered with a SELECT query.
     """
-    client = _get_client()
+    client = llm.get_client()
 
     if history:
         turns = "\n".join(
@@ -87,9 +64,9 @@ def generate_sql(
         user_message = f"Schema context:\n{schema_context}\n\nQuestion: {question}"
 
     response = client.chat.completions.create(
-        model=_MODEL,
+        model=llm.model_for("generation"),
         messages=[
-            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "system", "content": SQL_GENERATION_SYSTEM},
             {"role": "user", "content": user_message},
         ],
         temperature=0,

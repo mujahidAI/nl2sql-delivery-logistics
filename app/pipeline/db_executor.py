@@ -14,10 +14,8 @@ import os
 import psycopg2
 import psycopg2.extras
 
-from dotenv import load_dotenv
+from app.core import config  # noqa: F401 — loads .env on import
 from app.pipeline.exceptions import ExecutionError
-
-load_dotenv()
 
 STATEMENT_TIMEOUT_MS = 5000  # 5 seconds — Postgres enforces this server-side
 MAX_ROWS = 100  # belt-and-suspenders cap (validator already injects LIMIT)

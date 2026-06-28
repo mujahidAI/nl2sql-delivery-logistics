@@ -12,34 +12,13 @@ Usage:
 
 import re
 import json
-from openai import OpenAI
 from langsmith import traceable
 
-_EXTRACTOR_SYSTEM_PROMPT = """\
-You are a customer service assistant. Your only job is to extract an order ID number \
-from the text provided.
-
-Return in this exact JSON format (no other text):
-{"order_id": <integer or null>}
-
-Rules:
-- If the text contains a number that looks like an order ID (e.g. "order 42", "#42", \
-"order number 42", "reference 42"), extract it as order_id.
-- If no order ID number is present, return {"order_id": null}.
-- Return ONLY the JSON object. No explanation."""
-
-_MODEL = "gpt-4o-mini"
-_client: OpenAI | None = None
+from app.core import llm
+from app.core.prompts import IDENTIFIER_EXTRACTOR_SYSTEM
 
 # Regex: bare integer or #NNN (the whole input is just a number)
 _DIRECT_ID_RE = re.compile(r"^\s*#?(\d+)\s*$")
-
-
-def _get_client() -> OpenAI:
-    global _client
-    if _client is None:
-        _client = OpenAI()
-    return _client
 
 
 @traceable(name="identifier_extractor", run_type="llm")
@@ -60,11 +39,11 @@ def extract_identifier(raw_input: str) -> tuple[int | None, str]:
         return int(match.group(1)), "direct"
 
     # LLM extraction path
-    client = _get_client()
+    client = llm.get_client()
     response = client.chat.completions.create(
-        model=_MODEL,
+        model=llm.model_for("extraction"),
         messages=[
-            {"role": "system", "content": _EXTRACTOR_SYSTEM_PROMPT},
+            {"role": "system", "content": IDENTIFIER_EXTRACTOR_SYSTEM},
             {"role": "user", "content": raw_input},
         ],
         temperature=0,

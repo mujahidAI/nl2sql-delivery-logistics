@@ -9,10 +9,8 @@ conditional edge routes directly to audit → END.
 """
 
 from langgraph.graph import StateGraph, END
-from dotenv import load_dotenv
 
-load_dotenv()
-
+from app.core import config  # noqa: F401 — loads .env on import
 
 from app.dispute.state import DisputeState
 from app.dispute.identifier_extractor import extract_identifier

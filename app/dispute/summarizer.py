@@ -13,49 +13,11 @@ Usage:
 import json
 from decimal import Decimal
 from datetime import datetime
-from openai import OpenAI
 from langsmith import traceable
 
+from app.core import llm
+from app.core.prompts import DISPUTE_SUMMARIZER_SYSTEM
 from app.dispute.state import CaseFile
-
-_SYSTEM_PROMPT = """\
-You are an expert customer service analyst for a logistics and courier company.
-
-You will receive:
-1. The original complaint or order ID submitted by the CS rep.
-2. The full case data for that order (customer info, delivery attempts, incidents, financials).
-
-You must produce a JSON response with exactly these two keys:
-{
-  "case_summary": "<string>",
-  "response_draft": "<string>"
-}
-
-case_summary guidelines:
-- Internal document for the CS rep, NOT for the customer
-- Cover: order status and timeline, number of delivery attempts, final outcome (delivered/failed/returned), incident reasons if any, COD status and amount, customer's complaint history
-- Be factual and concise — bullet-point style, 6-10 points
-- Flag anything concerning (e.g. 3 failed attempts, high COD not collected, repeat complainant)
-
-response_draft guidelines:
-- Professional, empathetic customer-facing reply
-- Acknowledge the issue, explain what happened in plain language, state next steps clearly
-- Do NOT mention internal system details, SQL, or database terms
-- Keep it under 150 words
-- Address the customer by name
-- Sign off as "Customer Support Team"
-
-Return ONLY the JSON object. No explanation outside it."""
-
-_MODEL = "gpt-4o"
-_client: OpenAI | None = None
-
-
-def _get_client() -> OpenAI:
-    global _client
-    if _client is None:
-        _client = OpenAI()
-    return _client
 
 
 def _serialize(obj) -> str:
@@ -82,16 +44,16 @@ def summarize_dispute(
     Returns:
         Tuple of (case_summary, response_draft).
     """
-    client = _get_client()
+    client = llm.get_client()
 
     case_json = json.dumps(dict(case_file), indent=2, default=_serialize)
 
     user_message = f"CS Rep input: {raw_input}\n\n" f"Case data:\n{case_json}"
 
     response = client.chat.completions.create(
-        model=_MODEL,
+        model=llm.model_for("summary"),
         messages=[
-            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "system", "content": DISPUTE_SUMMARIZER_SYSTEM},
             {"role": "user", "content": user_message},
         ],
         temperature=0.3,

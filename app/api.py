@@ -5,14 +5,29 @@ Endpoints:
     GET  /health      — liveness check
     POST /query       — NL-to-SQL analytics pipeline
     POST /dispute     — Customer dispute resolver pipeline
+    GET  /kpis        — Fleet performance KPIs (fixed queries, no LLM)
+    POST /investigate — Multi-agent investigation (supervisor + tools, ReAct)
+    POST /investigate/resume — Resume a paused investigation with a human decision
 """
 
 from fastapi import FastAPI, HTTPException
 
 from app.graph import graph
 from app.dispute.graph import dispute_graph
-from app.models import QueryRequest, QueryResponse, DisputeRequest, DisputeResponse
+from app.models import (
+    QueryRequest,
+    QueryResponse,
+    DisputeRequest,
+    DisputeResponse,
+    KpiResponse,
+    InvestigateRequest,
+    InvestigateResponse,
+    ResumeRequest,
+)
 from app.session import new_session, get_history, append_turn
+from app.kpis.fetcher import fetch_kpis
+from app.orchestrator.graph import start_investigation, resume_investigation
+from app.memory.store import new_investigation
 
 app = FastAPI(title="NL-to-SQL API", version="1.0.0")
 
@@ -23,6 +38,11 @@ app = FastAPI(title="NL-to-SQL API", version="1.0.0")
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/kpis", response_model=KpiResponse)
+def kpis():
+    return fetch_kpis()
 
 
 @app.post("/query", response_model=QueryResponse)
@@ -76,3 +96,37 @@ def dispute(request: DisputeRequest):
         response_draft=result.get("response_draft"),
         error_reason=result.get("error_reason"),
     )
+
+
+# ── Investigation orchestrator ─────────────────────────────────────────────────
+
+
+@app.post("/investigate", response_model=InvestigateResponse)
+def investigate(request: InvestigateRequest):
+    investigation_id = new_investigation()
+
+    result = start_investigation(
+        investigation_id=investigation_id,
+        goal=request.goal,
+        max_iterations=request.max_iterations,
+        max_critic_loops=request.max_critic_loops,
+    )
+
+    return InvestigateResponse(**result)
+
+
+@app.post("/investigate/resume", response_model=InvestigateResponse)
+def investigate_resume(request: ResumeRequest):
+    try:
+        result = resume_investigation(
+            investigation_id=request.investigation_id,
+            decision=request.decision,
+            note=request.note or "",
+        )
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail="No paused investigation found for that investigation_id.",
+        )
+
+    return InvestigateResponse(**result)
