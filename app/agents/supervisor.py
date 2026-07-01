@@ -1,7 +1,7 @@
 """
 Supervisor agent — the planner/brain of the investigation.
 
-Never touches the database. Given the goal, the available tools, and the evidence
+Given the goal, the available tools, and the evidence
 gathered so far, it decides the single next action (which tool to call, with which
 arguments) or signals DONE. This is the "reason" half of the ReAct loop.
 """

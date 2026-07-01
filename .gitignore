@@ -18,10 +18,8 @@ app/audit/audit.log
 
 # Red-team result files
 tests/results/
-data/
 tasks/
 context.md
-git commits.md
 .vscode/
 .mimocode/
 .devcontainers/
@@ -29,8 +27,6 @@ Dockerfile
 
 .ruff_cache/
 *.ruff-cache
-idea.md
-
-CLAUDE.md
-
-multi-agent.md
+.copilotignore
+fix_db.py
+seed.py

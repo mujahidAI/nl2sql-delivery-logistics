@@ -13,13 +13,16 @@ max_iterations (tool steps) and max_critic_loops (re-plans).
          |________________ CONTINUE __________________|
 """
 
+import json
 import re
 
 from langgraph.graph import StateGraph, END
 from langgraph.types import interrupt, Command
 from langgraph.checkpoint.memory import MemorySaver
 
-from app.core import config as _config  # noqa: F401 — loads .env on import
+from app.core import config as _config  # noqa: F401 
+from app.core import llm
+from app.core.prompts import APPROVAL_RECOMMENDATION_SYSTEM
 from app.orchestrator.state import AgentState
 from app.agents.supervisor import decide_next_step
 from app.agents.investigation import run_tool
@@ -27,24 +30,62 @@ from app.agents.critic import assess
 from app.agents.reporter import synthesize_report
 from app.tools.registry import default_registry
 from app.memory import store as evidence_store
+from app.audit.logger import log_investigation
+
+
+def _build_recommendation(goal: str, evidence: list[dict]) -> dict:
+    """Call the LLM to produce an APPROVE/REJECT recommendation for the human reviewer."""
+    evidence_text = json.dumps(
+        [
+            {
+                "tool": item.get("tool"),
+                "ok": item.get("ok"),
+                "data": item.get("data"),
+                "error": item.get("error"),
+            }
+            for item in evidence
+        ],
+        indent=2,
+    )
+    user_message = (
+        f"Investigation goal: {goal}\n\n"
+        f"Evidence gathered:\n{evidence_text}"
+    )
+    try:
+        client = llm.get_client()
+        response = client.chat.completions.create(
+            model=llm.model_for("generation"),
+            messages=[
+                {"role": "system", "content": APPROVAL_RECOMMENDATION_SYSTEM},
+                {"role": "user", "content": user_message},
+            ],
+            temperature=0,
+        )
+        raw = response.choices[0].message.content or "{}"
+        # Strip markdown code fences the LLM sometimes wraps around JSON
+        raw = re.sub(r"^```(?:json)?\s*", "", raw.strip(), flags=re.IGNORECASE)
+        raw = re.sub(r"\s*```$", "", raw.strip())
+        return json.loads(raw)
+    except Exception:  # noqa: BLE001
+        return {
+            "recommendation": "REVIEW",
+            "confidence": "LOW",
+            "reason": "Could not generate an automated recommendation. Please review the evidence manually.",
+            "key_risks": "",
+        }
 
 DEFAULT_MAX_ITERATIONS = 6
 DEFAULT_MAX_CRITIC_LOOPS = 2
 
-# Goals touching these themes carry real-world consequences and need human sign-off.
 _SENSITIVE_GOAL_RE = re.compile(
     r"refund|escalat|compensat|cancel|reimburs", re.IGNORECASE
 )
 
-# One shared registry for the orchestrator process.
+
 _registry = default_registry()
 
 # In-memory checkpointer — persists paused state across the interrupt/resume gap,
-# keyed by thread_id (== investigation_id). Lost on process restart (acceptable for now).
 _checkpointer = MemorySaver()
-
-
-# ── Nodes ─────────────────────────────────────────────────────────────────────
 
 
 def supervisor_node(state: AgentState) -> AgentState:
@@ -60,7 +101,7 @@ def supervisor_node(state: AgentState) -> AgentState:
             "next_action": decision["action"],
             "next_action_input": decision["action_input"],
         }
-    except Exception as e:  # noqa: BLE001 — planner failure ends the run cleanly
+    except Exception as e:  # noqa: BLE001 
         return {"status": "planning_failed", "error_reason": str(e)}
 
 
@@ -102,6 +143,22 @@ def critic_node(state: AgentState) -> AgentState:
     return {"critic_verdict": "COMPLETE", "critic_feedback": ""}
 
 
+def _audit_investigation(
+    state: AgentState, status: str, hitl_status: str | None = None
+) -> None:
+    """Write an audit-log entry summarizing the investigation outcome."""
+    evidence = state.get("evidence", [])
+    log_investigation(
+        goal=state.get("goal", ""),
+        investigation_id=state.get("investigation_id", ""),
+        status=status,
+        iterations=state.get("iterations", 0),
+        tools_used=[item.get("tool") for item in evidence],
+        hitl_status=hitl_status if hitl_status is not None else state.get("hitl_status"),
+        error_reason=state.get("error_reason"),
+    )
+
+
 def _needs_approval(state: AgentState) -> bool:
     """Deterministically decide whether the pending action needs human sign-off.
 
@@ -118,12 +175,29 @@ def approval_gate_node(state: AgentState) -> AgentState:
     evidence = state.get("evidence", [])
     requires = _needs_approval(state)
 
+    # Extract the dispute case_summary (if any) so the reviewer sees the
+    # actual finding rather than having to expand the evidence trail.
+    case_summary: str | None = None
+    for item in evidence:
+        if item.get("tool") == "dispute" and item.get("ok"):
+            data = item.get("data") or {}
+            if isinstance(data, dict) and data.get("case_summary"):
+                case_summary = data["case_summary"]
+                break
+
+    recommendation = _build_recommendation(state.get("goal", ""), evidence)
+
     pending_action = {
         "type": "report",
         "summary": (
             "Review the gathered evidence and approve generating the final "
             "executive report and any recommended action."
         ),
+        "case_summary": case_summary,
+        "recommendation": recommendation.get("recommendation", "REVIEW"),
+        "recommendation_confidence": recommendation.get("confidence", "LOW"),
+        "recommendation_reason": recommendation.get("reason", ""),
+        "recommendation_risk": recommendation.get("key_risks", ""),
         "evidence_count": len(evidence),
         "tools_used": [item.get("tool") for item in evidence],
     }
@@ -152,6 +226,7 @@ def approval_node(state: AgentState) -> AgentState:
         note = ""
 
     if decision == "reject":
+        _audit_investigation(state, status="rejected", hitl_status="rejected")
         return {
             "human_decision": "reject",
             "human_note": note,
@@ -171,6 +246,7 @@ def report_node(state: AgentState) -> AgentState:
         goal=state["goal"],
         evidence=state.get("evidence", []),
     )
+    _audit_investigation(state, status="success")
     return {"final_report": report, "status": "success"}
 
 

@@ -15,7 +15,7 @@ from langsmith import traceable
 from app.core import llm
 from app.core.prompts import RESULT_ANALYZER_SYSTEM
 
-_MAX_ROWS_IN_PROMPT = 50  # cap rows sent to LLM to avoid token bloat
+_MAX_ROWS_IN_PROMPT = 100  # cap rows sent to LLM to avoid token bloat
 
 
 @traceable(name="result_analyzer", run_type="llm")

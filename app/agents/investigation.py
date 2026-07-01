@@ -1,9 +1,14 @@
 """
-Investigation agent — the "act" half of the ReAct loop.
+Investigation agent — the execution ("act") half of the ReAct loop.
 
-Executes the tool the supervisor selected, via the ToolRegistry, and returns a
-structured evidence item. Contains no planning logic and no business logic — it
-only dispatches to a registered tool and adapts the ToolResult.
+Responsibilities:
+- Resolve a named tool from the ToolRegistry.
+- Invoke it with the arguments provided by the supervisor.
+- Normalize the raw ToolResult into a structured evidence item.
+
+This module is intentionally narrow in scope: it contains no planning logic,
+no retry logic, and no domain knowledge. All decision-making lives in the
+supervisor; this agent purely executes and reports back.
 """
 
 from app.tools.registry import ToolRegistry

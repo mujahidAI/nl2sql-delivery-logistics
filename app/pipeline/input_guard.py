@@ -6,7 +6,6 @@ Two-stage pipeline:
     Stage 2 (LLM classifier): gpt-4o-mini classifies semantically adversarial input.
 
 If either stage rejects the input, GuardError is raised and nothing proceeds.
-f either stage rejects the input, GuardError is raised and nothing proceeds.
 
 Usage:
     from app.pipeline.input_guard import guard_input
